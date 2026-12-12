@@ -3,7 +3,7 @@ use crate::geo::{self, TILE, TileId};
 use crate::labels::{LabelSet, Labeler, TileLabel};
 use crate::layer::{Own, Shape};
 use crate::render::{Body, GpuTile, Renderer, TileUniform};
-use crate::source::{Loader, Scene, Source, Wake};
+use crate::source::{Loader, Scene, Source, Wake, wake_later};
 use crate::style::{Color, Style};
 use crate::text::{Glyphs, Shaped};
 use std::collections::{HashMap, VecDeque};
@@ -30,6 +30,8 @@ struct Entry {
     labels: Vec<TileLabel>,
     /// The last frame the tile was drawn in.
     used: u64,
+    /// Whether the source's part is missing, its fetch having failed.
+    partial: bool,
 }
 
 /// A tile drawn this frame, and the part of it that shows.
@@ -50,7 +52,11 @@ pub struct Map {
     max_zoom: u8,
     /// Loaded tiles, each with the generation of style and layers it was drawn with.
     tiles: HashMap<TileId, (u64, Entry)>,
-    failed: HashMap<TileId, Instant>,
+    /// Tiles the source failed to give: when to ask again, and how many times it has failed.
+    failed: HashMap<TileId, (Instant, u32)>,
+    wake: Wake,
+    /// When the host is next woken to ask for failed tiles again.
+    retry: Option<Instant>,
     shown: Vec<Shown>,
     glyphs: Glyphs,
     labeler: Labeler,
@@ -102,7 +108,9 @@ impl Map {
             renderer: Renderer::new(device, queue, format),
             attribution: glyphs.shape(&options.source.attribution, 0.0, 0.0),
             max_zoom: options.source.max_zoom,
-            loader: Loader::new(options.source, scene, options.wake),
+            loader: Loader::new(options.source, scene, options.wake.clone()),
+            wake: options.wake,
+            retry: None,
             style: options.style,
             layers: Vec::new(),
             generation: 0,
@@ -229,7 +237,8 @@ impl Map {
     /// Zooms by `levels` towards the screen point `at`, easing there over a few frames.
     pub fn zoom(&mut self, levels: f64, at: [f64; 2]) {
         let from = self.zoom_target.map_or(self.camera.zoom, |(zoom, _)| zoom);
-        self.zoom_target = Some((from + levels, at));
+        let to = (from + levels).clamp(self.camera.min_zoom(), crate::camera::MAX_ZOOM);
+        self.zoom_target = Some((to, at));
         self.glide = [0.0; 2];
     }
 
@@ -266,7 +275,7 @@ impl Map {
         let mut moving = false;
 
         if let Some((target, at)) = self.zoom_target {
-            let target = target.clamp(0.0, crate::camera::MAX_ZOOM);
+            let target = target.clamp(self.camera.min_zoom(), crate::camera::MAX_ZOOM);
             let left = target - self.camera.zoom;
             if left.abs() < 0.002 {
                 self.zoom_about(target, at);
@@ -301,39 +310,55 @@ impl Map {
             moving = true;
         }
 
-        for (id, generation, built) in self.loader.poll() {
-            match built {
-                Some(built) if generation == self.generation => {
-                    let entry = Entry {
-                        gpu: self.renderer.upload(&built),
-                        labels: built
-                            .labels
-                            .into_iter()
-                            .map(|spec| TileLabel::new(spec, &self.glyphs))
-                            .collect(),
-                        used: self.frame,
-                    };
-                    self.tiles.insert(id, (generation, entry));
-                }
-                Some(_) => {}
-                None => {
-                    self.failed.insert(id, now);
-                }
+        for (id, generation, built, fetched) in self.loader.poll() {
+            if fetched {
+                self.failed.remove(&id);
+            } else {
+                // Asked again after five seconds, then ten, and so on up to a minute.
+                let times = self.failed.get(&id).map_or(0, |(_, times)| *times);
+                let wait = Duration::from_secs(5 << times.min(4)).min(Duration::from_secs(60));
+                self.failed.insert(id, (now + wait, times + 1));
+            }
+            // A tile the source did not give is kept only for what the host drew in it, so that
+            // one with nothing leaves the tiles around it to stand in.
+            let empty = built.indices.is_empty()
+                && built.solid_indices.is_empty()
+                && built.labels.is_empty();
+            if generation == self.generation && (fetched || !empty) {
+                let entry = Entry {
+                    gpu: self.renderer.upload(&built),
+                    labels: built
+                        .labels
+                        .into_iter()
+                        .map(|spec| TileLabel::new(spec, &self.glyphs))
+                        .collect(),
+                    used: self.frame,
+                    partial: !fetched,
+                };
+                self.tiles.insert(id, (generation, entry));
             }
         }
-        self.failed
-            .retain(|_, at| now - *at < Duration::from_secs(5));
 
         let visible = self.camera.visible_tiles(self.max_zoom);
+        self.failed
+            .retain(|id, _| visible.iter().any(|tile| tile.wrapped() == *id));
+        // Nothing else draws a still map again, so the host is woken when a failed tile is due.
+        let due = self.failed.values().map(|(at, _)| *at).min();
+        if let Some(due) = due
+            && self.retry.is_none_or(|retry| retry <= now || due < retry)
+        {
+            wake_later(&self.wake, due.saturating_duration_since(now));
+            self.retry = Some(due);
+        }
         self.shown.clear();
         let mut wanted = Vec::new();
         for &tile in &visible {
             let id = tile.wrapped();
-            let current = self
-                .tiles
-                .get(&id)
-                .is_some_and(|(generation, _)| *generation == self.generation);
-            if !current && !self.failed.contains_key(&id) && !wanted.contains(&id) {
+            let current = self.tiles.get(&id).is_some_and(|(generation, entry)| {
+                *generation == self.generation && !entry.partial
+            });
+            let waiting = self.failed.get(&id).is_some_and(|(at, _)| now < *at);
+            if !current && !waiting && !wanted.contains(&id) {
                 wanted.push(id);
             }
             if self.tiles.contains_key(&id) {

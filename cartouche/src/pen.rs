@@ -282,7 +282,7 @@ impl Pen {
     }
 
     fn push_label(&mut self, anchor: Anchor, label: Label) {
-        if label.text.is_empty() {
+        if label.text.trim().is_empty() {
             return;
         }
         self.labels.push(LabelSpec {

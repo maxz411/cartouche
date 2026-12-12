@@ -137,9 +137,8 @@ impl JsPen {
         color: &JsValue,
         geometry: Option<Array>,
     ) -> Result<(), JsError> {
-        self.0
-            .pen()?
-            .fill(order, &self.0.geometry(geometry)?, self::color(color)?);
+        let (geometry, color) = (self.0.geometry(geometry)?, self::color(color)?);
+        self.0.pen()?.fill(order, &geometry, color);
         Ok(())
     }
 
@@ -157,9 +156,8 @@ impl JsPen {
             width: [width, next_width],
             round: true,
         };
-        self.0
-            .pen()?
-            .stroke(order, &self.0.geometry(geometry)?, stroke);
+        let geometry = self.0.geometry(geometry)?;
+        self.0.pen()?.stroke(order, &geometry, stroke);
         Ok(())
     }
 
@@ -177,9 +175,8 @@ impl JsPen {
             width: [width, next_width],
             round: true,
         };
-        self.0
-            .pen()?
-            .outline(order, &self.0.geometry(geometry)?, stroke);
+        let geometry = self.0.geometry(geometry)?;
+        self.0.pen()?.outline(order, &geometry, stroke);
         Ok(())
     }
 
@@ -192,8 +189,9 @@ impl JsPen {
         geometry: Option<Array>,
     ) -> Result<(), JsError> {
         let color = self::color(color)?;
+        let geometry = self.0.geometry(geometry)?;
         let pen = self.0.pen()?;
-        for at in self.0.geometry(geometry)?.iter().flatten() {
+        for at in geometry.iter().flatten() {
             pen.dot(order, *at, color, diameter);
         }
         Ok(())
@@ -207,12 +205,8 @@ impl JsPen {
         color: &JsValue,
         geometry: Option<Array>,
     ) -> Result<(), JsError> {
-        self.0.pen()?.extrude(
-            &self.0.geometry(geometry)?,
-            base,
-            height,
-            self::color(color)?,
-        );
+        let (geometry, color) = (self.0.geometry(geometry)?, self::color(color)?);
+        self.0.pen()?.extrude(&geometry, base, height, color);
         Ok(())
     }
 
@@ -254,8 +248,9 @@ impl JsPen {
             ..base
         };
         let geometry = self.0.geometry(geometry)?;
+        let along = property(options, "along").is_truthy();
         let pen = self.0.pen()?;
-        if property(options, "along").is_truthy() {
+        if along {
             geometry
                 .iter()
                 .for_each(|line| pen.label_along(line, label));
@@ -403,6 +398,8 @@ fn style(value: &JsValue) -> Result<Arc<dyn cartouche::Style>, JsError> {
 
 #[wasm_bindgen]
 pub struct Cartouche {
+    instance: wgpu::Instance,
+    canvas: web_sys::HtmlCanvasElement,
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -426,7 +423,7 @@ impl Cartouche {
         });
         let (width, height) = (canvas.width().max(1), canvas.height().max(1));
         let surface = instance
-            .create_surface(wgpu::SurfaceTarget::Canvas(canvas))
+            .create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))
             .map_err(fail)?;
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -488,6 +485,8 @@ impl Cartouche {
         )
         .map_err(fail)?;
         Ok(Cartouche {
+            instance,
+            canvas,
             surface,
             device,
             queue,
@@ -597,10 +596,21 @@ impl Cartouche {
                 self.queue.present(frame);
                 again
             }
-            _ => {
+            wgpu::CurrentSurfaceTexture::Outdated => {
                 self.surface.configure(&self.device, &self.config);
                 true
             }
+            wgpu::CurrentSurfaceTexture::Lost => {
+                let target = wgpu::SurfaceTarget::Canvas(self.canvas.clone());
+                let Ok(surface) = self.instance.create_surface(target) else {
+                    return false;
+                };
+                self.surface = surface;
+                self.surface.configure(&self.device, &self.config);
+                true
+            }
+            // Hidden or not ready: the next thing to happen draws.
+            _ => false,
         }
     }
 }

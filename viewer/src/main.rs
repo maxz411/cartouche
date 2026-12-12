@@ -14,6 +14,7 @@ use winit::window::{Window, WindowId};
 
 struct View {
     window: Arc<Window>,
+    instance: wgpu::Instance,
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -83,6 +84,7 @@ impl View {
         .expect("the built-in font");
         let mut view = View {
             window,
+            instance,
             surface,
             device,
             queue,
@@ -115,11 +117,21 @@ impl View {
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame)
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+            wgpu::CurrentSurfaceTexture::Outdated => {
                 self.surface.configure(&self.device, &self.config);
                 self.window.request_redraw();
                 return;
             }
+            wgpu::CurrentSurfaceTexture::Lost => {
+                self.surface = self
+                    .instance
+                    .create_surface(self.window.clone())
+                    .expect("a surface for the window");
+                self.surface.configure(&self.device, &self.config);
+                self.window.request_redraw();
+                return;
+            }
+            // Hidden or not ready: the next thing to happen draws.
             _ => return,
         };
         self.map

@@ -26,6 +26,22 @@ pub(crate) struct TileLabel {
     spec: LabelSpec,
     shaped: Shaped,
     text: u64,
+    /// The point that decides which tile shows the label: a line's is halfway along it.
+    anchor: Point,
+}
+
+fn halfway(line: &[Point]) -> Point {
+    let length = |s: &[Point]| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]);
+    let mut left = line.windows(2).map(length).sum::<f32>() / 2.0;
+    for segment in line.windows(2) {
+        let piece = length(segment);
+        if left <= piece && piece > 0.0 {
+            let (a, b, t) = (segment[0], segment[1], left / piece);
+            return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        }
+        left -= piece;
+    }
+    line[0]
 }
 
 impl TileLabel {
@@ -37,6 +53,10 @@ impl TileLabel {
         let mut hasher = DefaultHasher::new();
         spec.text.hash(&mut hasher);
         TileLabel {
+            anchor: match &spec.anchor {
+                Anchor::Point(p) => *p,
+                Anchor::Line(line) => halfway(line),
+            },
             shaped: glyphs.shape(&spec.text, spec.spacing, wrap),
             text: hasher.finish(),
             spec,
@@ -201,11 +221,7 @@ impl Labeler {
         let mut candidates: Vec<(&TileLabel, TileId)> = Vec::new();
         for set in sets {
             for label in set.labels {
-                let anchor = match &label.spec.anchor {
-                    Anchor::Point(p) => *p,
-                    Anchor::Line(line) => line[line.len() / 2],
-                };
-                if inside(anchor, set.clip) && camera.zoom >= f64::from(label.spec.min_zoom) {
+                if inside(label.anchor, set.clip) && camera.zoom >= f64::from(label.spec.min_zoom) {
                     candidates.push((label, set.tile));
                 }
             }
@@ -277,7 +293,7 @@ impl Labeler {
                             })
                             .collect();
                         let middle = placed[placed.len() / 2].0;
-                        (placed, covers, middle, line[line.len() / 2])
+                        (placed, covers, middle, label.anchor)
                     }
                 };
             if middle[0] < -100.0

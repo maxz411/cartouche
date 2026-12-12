@@ -34,9 +34,33 @@ impl Source {
 /// Called from any thread when a tile is ready, so the host can ask for a frame.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
-/// A tile that finished loading: which, the style generation it was drawn with, and the result,
-/// `None` if it could not be fetched.
-pub(crate) type Loaded = (TileId, u64, Option<Built>);
+/// A tile that finished loading: which, the style generation it was drawn with, the result, and
+/// whether the source gave its part of it. Without, the tile holds the host's own layers alone.
+pub(crate) type Loaded = (TileId, u64, Built, bool);
+
+/// Calls `wake` once `delay` has passed.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn wake_later(wake: &Wake, delay: std::time::Duration) {
+    let wake = wake.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(delay);
+        wake();
+    });
+}
+
+/// Calls `wake` once `delay` has passed.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn wake_later(wake: &Wake, delay: std::time::Duration) {
+    use wasm_bindgen::JsCast;
+    let wake = wake.clone();
+    let callback = wasm_bindgen::closure::Closure::once_into_js(move || wake());
+    if let Some(window) = web_sys::window() {
+        let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+            callback.unchecked_ref(),
+            delay.as_millis() as i32,
+        );
+    }
+}
 
 /// Everything that decides how a tile is drawn.
 pub(crate) struct Scene {
@@ -186,7 +210,8 @@ mod native {
                     .and_then(|template| get(&shared.agent, &address(template, id)))
                     .map(Arc::new);
             }
-            let built = bytes.as_ref().map(|bytes| build(id, bytes, &scene));
+            let built = build(id, bytes.as_deref().map_or(&[], Vec::as_slice), &scene);
+            let fetched = bytes.is_some();
 
             let mut state = shared.state.lock().unwrap();
             state.busy.remove(&id);
@@ -195,7 +220,7 @@ mod native {
                 state.fetched.insert(id, bytes);
             }
             drop(state);
-            if loaded.send((id, generation, built)).is_err() {
+            if loaded.send((id, generation, built, fetched)).is_err() {
                 return;
             }
             (shared.wake)();
@@ -385,8 +410,8 @@ mod web {
             let arrived = self.state.borrow_mut().arrived.pop_front();
             arrived
                 .map(|(id, bytes)| {
-                    let built = bytes.map(|bytes| build(id, &bytes, &self.scene));
-                    (id, self.generation, built)
+                    let built = build(id, bytes.as_deref().map_or(&[], Vec::as_slice), &self.scene);
+                    (id, self.generation, built, bytes.is_some())
                 })
                 .into_iter()
                 .collect()

@@ -44,10 +44,14 @@ impl Camera {
         f64::from(TILE) * self.zoom.exp2()
     }
 
+    /// The zoom at which the world is as tall as the view, the furthest out the camera goes.
+    pub fn min_zoom(&self) -> f64 {
+        (self.size[1] / f64::from(TILE)).log2().max(0.0)
+    }
+
     /// Keeps the camera on the map: the world never ends inside the view.
     pub(crate) fn constrain(&mut self) {
-        let floor = (self.size[1] / f64::from(TILE)).log2().max(0.0);
-        self.zoom = self.zoom.clamp(floor, MAX_ZOOM);
+        self.zoom = self.zoom.clamp(self.min_zoom(), MAX_ZOOM);
         self.pitch = self.pitch.clamp(0.0, MAX_PITCH);
         let mut margin = (0.5 * self.size[1] / self.world_size()).min(0.5);
         if self.sphere().flat < 0.5 {
@@ -192,18 +196,58 @@ impl Camera {
     /// The mercator point of the ground under a screen pixel. Off the edge of a globe, the point
     /// the flat map would have there.
     pub fn unproject(&self, screen: [f64; 2]) -> [f64; 2] {
-        if self.sphere().flat < 0.5
-            && let Some(point) = self.on_globe(screen)
+        let flat = self.sphere().flat;
+        let globe = if flat < 1.0 {
+            self.on_globe(screen)
+        } else {
+            None
+        };
+        if let Some(point) = globe
+            && flat <= 0.0
         {
             return point;
         }
         let (start, direction) = self.ray(screen);
         let ground = start - direction * (start.z / direction.z);
         let world = self.world_size();
-        [
+        let plane = [
             self.center[0] + ground.x / world,
             self.center[1] - ground.y / world,
-        ]
+        ];
+        let Some(mut point) = globe else {
+            return plane;
+        };
+        if flat >= 0.5 {
+            point = plane;
+        }
+        // Between globe and flat map the ground is a blend of the two, which has no formula
+        // going backwards: walk to the point that `project` puts under the pixel.
+        let projector = self.projector();
+        let step = 0.01 / world;
+        for _ in 0..12 {
+            let (Some(here), Some(right), Some(down)) = (
+                projector.project(point),
+                projector.project([point[0] + step, point[1]]),
+                projector.project([point[0], point[1] + step]),
+            ) else {
+                break;
+            };
+            let off = [screen[0] - here[0], screen[1] - here[1]];
+            if off[0].hypot(off[1]) < 0.01 {
+                break;
+            }
+            let (a, b) = ((right[0] - here[0]) / step, (down[0] - here[0]) / step);
+            let (c, d) = ((right[1] - here[1]) / step, (down[1] - here[1]) / step);
+            let determinant = a * d - b * c;
+            if determinant.abs() < f64::EPSILON {
+                break;
+            }
+            point = [
+                point[0] + (d * off[0] - b * off[1]) / determinant,
+                point[1] + (a * off[1] - c * off[0]) / determinant,
+            ];
+        }
+        point
     }
 
     /// Moves the centre so that the ground now under `to` is the ground that was under `from`.
@@ -248,11 +292,13 @@ impl Camera {
         };
         let ((x0, x1), (y0, y1)) = (range(0), range(1));
         let (y0, y1) = (y0.max(0), y1.min(count as i32 - 1));
-        // A globe shows each tile once, however far round it the view reaches.
-        let x1 = if round {
-            x1.min(x0 + count as i32 - 1)
+        // A globe shows each tile once, however far round it the view reaches: all the way
+        // round, the copy of each nearest the middle of the view.
+        let (x0, x1) = if round && x1 - x0 + 1 >= count as i32 {
+            let x0 = (self.center[0] * count - count / 2.0 + 0.5).floor() as i32;
+            (x0, x0 + count as i32 - 1)
         } else {
-            x1
+            (x0, x1)
         };
         let mut tiles = Vec::new();
         for y in y0..=y1 {
