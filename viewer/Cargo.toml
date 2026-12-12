@@ -1,0 +1,18 @@
+[package]
+name = "cartouche-viewer"
+description = "A desktop window onto a cartouche map."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "cartouche"
+path = "src/main.rs"
+
+[dependencies]
+cartouche = { path = "../cartouche" }
+pollster = "0.4"
+wgpu = { version = "30.0.1", default-features = false, features = ["dx12", "metal", "vulkan"] }
+winit = "0.30"

@@ -1,0 +1,13 @@
+{
+  "name": "cartouche",
+  "version": "0.1.0",
+  "description": "A small WebGPU map of OpenStreetMap vector tiles, styled in code, for browsers and Electron.",
+  "license": "MIT OR Apache-2.0",
+  "repository": "github:maxz411/cartouche",
+  "type": "module",
+  "main": "cartouche.js",
+  "files": ["cartouche.js", "pkg"],
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}

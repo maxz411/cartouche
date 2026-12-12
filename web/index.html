@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>cartouche</title>
+    <style>
+      html, body, #map { height: 100%; margin: 0; }
+      .card {
+        font: 13px/1.3 Inter, system-ui, sans-serif;
+        padding: 6px 10px;
+        border-radius: 8px;
+        background: white;
+        color: #222;
+        box-shadow: 0 1px 6px rgb(0 0 0 / 0.25);
+        cursor: pointer;
+        margin-bottom: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+    <script type="module">
+      import { createMap } from "./cartouche.js";
+
+      // A style written here: chalk roads over a blueprint, every line wavering.
+      const blueprint = {
+        background: "#17345c",
+        draw(feature, pen) {
+          const zoom = feature.zoom;
+          if (feature.layer === "water") {
+            pen.fill(0, "#122a4b");
+            pen.stroke(1, "#9cc3f5", 0.8, 0.8, pen.hatch(12, true));
+          } else if (feature.layer === "building" && zoom >= 14) {
+            pen.stroke(2, "#9cc3f588", 0.7, 0.7, pen.wobble(1.2, 20, 1, true));
+          } else if (feature.layer === "transportation") {
+            const wide = ["motorway", "trunk", "primary", "secondary"].includes(feature.get("class"));
+            const width = (wide ? 2.4 : 1.1) * 1.5 ** (zoom - 14);
+            pen.stroke(3, "#e8f1ff", width, width * 1.7, pen.wobble(1.6, 26, 1, false));
+          } else if (feature.layer === "place") {
+            pen.label(feature.get("name") ?? "", { size: 13, color: "#e8f1ff", halo: "#17345c", rank: feature.get("rank") ?? 20 });
+          } else if (feature.layer === "landmarks") {
+            // Data of our own, drawn however we like: here as a chalk ring.
+            const [x, y] = feature.geometry()[0];
+            const ring = Float32Array.from({ length: 34 }, (_, i) => (i % 2 ? y + 9 * Math.sin(i * 0.2) : x + 9 * Math.cos(i * 0.2)));
+            pen.stroke(9, "#ffd166", 2, 2, pen.wobble(1.5, 12, 3, false, [ring]));
+            pen.label(feature.get("name") ?? "", { size: 13, color: "#ffd166", halo: "#17345c", offsetY: 20 });
+          }
+        },
+      };
+      // Our own look for the landmarks over a built-in style: a pin with a white middle.
+      const pins = (base) => ({
+        extends: base,
+        draw(feature, pen) {
+          pen.dot(1, "#00000033", 20);
+          pen.dot(2, "#e4572e", 16);
+          pen.dot(3, "#ffffff", 6);
+          pen.label(feature.get("name") ?? "", { size: 13, color: "#b23a1a", halo: "#ffffff", offsetY: 20 });
+        },
+      });
+      const styles = { 1: pins("day"), 2: pins("night"), 3: "pencil", 4: blueprint };
+
+      const map = await createMap(document.querySelector("#map"), {
+        style: styles[1],
+        center: [-73.5674, 45.5019],
+        zoom: 13,
+      });
+
+      // Landmarks of our own, drawn by the style with the rest of the map.
+      map.setLayer("landmarks", [
+        { type: "Feature", properties: { name: "McGill" }, geometry: { type: "Point", coordinates: [-73.5772, 45.5048] } },
+        { type: "Feature", properties: { name: "Old Port" }, geometry: { type: "Point", coordinates: [-73.554, 45.5088] } },
+      ]);
+
+      // A component of the page, pinned to a place and clickable like any other element.
+      const card = document.createElement("button");
+      card.className = "card";
+      card.textContent = "Mount Royal";
+      card.onclick = () => map.setCamera({ center: [-73.5878, 45.5048], zoom: 15 });
+      map.pin(card, [-73.5878, 45.5048]);
+
+      let globe = false;
+      addEventListener("keydown", (event) => {
+        if (styles[event.key]) map.setStyle(styles[event.key]);
+        if (event.key === "g") map.setGlobe((globe = !globe));
+      });
+      window.map = map;
+    </script>
+  </body>
+</html>

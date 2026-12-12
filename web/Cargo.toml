@@ -1,0 +1,19 @@
+[package]
+name = "cartouche-web"
+description = "cartouche for browsers and Electron, on a canvas through WebGPU."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+cartouche = { path = "../cartouche" }
+js-sys = "0.3.107"
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4.80"
+web-sys = { version = "0.3.107", features = ["HtmlCanvasElement"] }
+wgpu = { version = "30.0.1", default-features = false, features = ["webgpu"] }
