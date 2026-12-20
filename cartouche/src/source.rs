@@ -88,7 +88,7 @@ fn build(id: TileId, bytes: &[u8], scene: &Scene, heights: &[Arc<Vec<f32>>]) -> 
             scene.style.draw(&feature, &mut pen);
         }
     }
-    if heights.len() == 4 && scene.style.contours() {
+    if heights.len() == 9 && scene.style.contours() {
         terrain::draw(&mut pen, heights);
     }
     for (name, shapes) in &scene.layers {
@@ -162,6 +162,7 @@ mod native {
         template: Option<String>,
         fetched: Fetched,
         terrain: Fetched<f32>,
+        loading: HashSet<TileId>,
         closed: bool,
     }
 
@@ -222,26 +223,27 @@ mod native {
             let terrain = wants_terrain(id, scene.style.as_ref());
             if terrain && bytes.is_some() {
                 for sample in terrain::samples(id) {
-                    let cached = shared
-                        .state
-                        .lock()
-                        .unwrap()
-                        .terrain
-                        .tiles
-                        .get(&sample)
-                        .cloned();
-                    let data = cached.or_else(|| {
-                        let bytes = get(&shared.agent, &address(terrain::URL, sample))?;
-                        let data = Arc::new(terrain::decode(&bytes)?);
-                        shared
-                            .state
-                            .lock()
-                            .unwrap()
-                            .terrain
-                            .insert(sample, data.clone());
-                        Some(data)
-                    });
+                    let mut state = shared.state.lock().unwrap();
+                    while state.loading.contains(&sample) {
+                        state = shared.changed.wait(state).unwrap();
+                    }
+                    if state.closed || state.generation != generation {
+                        break;
+                    }
+                    if let Some(data) = state.terrain.tiles.get(&sample) {
+                        heights.push(data.clone());
+                        continue;
+                    }
+                    state.loading.insert(sample);
+                    drop(state);
+                    let data = get(&shared.agent, &address(terrain::URL, sample))
+                        .and_then(|bytes| terrain::decode(&bytes))
+                        .map(Arc::new);
+                    let mut state = shared.state.lock().unwrap();
+                    state.loading.remove(&sample);
+                    shared.changed.notify_all();
                     let Some(data) = data else { break };
+                    state.terrain.insert(sample, data.clone());
                     heights.push(data);
                 }
             }
@@ -251,7 +253,7 @@ mod native {
                 &scene,
                 &heights,
             );
-            let fetched = bytes.is_some() && (!terrain || heights.len() == 4);
+            let fetched = bytes.is_some() && (!terrain || heights.len() == 9);
 
             let mut state = shared.state.lock().unwrap();
             state.busy.remove(&id);
@@ -278,6 +280,7 @@ mod native {
                     template: None,
                     fetched: Fetched::default(),
                     terrain: Fetched::default(),
+                    loading: HashSet::new(),
                     closed: false,
                 }),
                 changed: Condvar::new(),
@@ -341,6 +344,7 @@ mod web {
         template: Option<String>,
         fetched: Fetched,
         terrain: Fetched<f32>,
+        loading: HashMap<TileId, js_sys::Promise>,
         source: Source,
         contours: bool,
         wake: Wake,
@@ -393,13 +397,29 @@ mod web {
                 if state.borrow().terrain.tiles.contains_key(&sample) {
                     continue;
                 }
-                let Some(data) = get(&address(terrain::URL, sample))
-                    .await
-                    .and_then(|bytes| terrain::decode(&bytes))
-                else {
+                let pending = state
+                    .borrow_mut()
+                    .loading
+                    .entry(sample)
+                    .or_insert_with(|| {
+                        let state = state.clone();
+                        wasm_bindgen_futures::future_to_promise(async move {
+                            let data = get(&address(terrain::URL, sample))
+                                .await
+                                .and_then(|bytes| terrain::decode(&bytes));
+                            let mut state = state.borrow_mut();
+                            state.loading.remove(&sample);
+                            if let Some(data) = data {
+                                state.terrain.insert(sample, Arc::new(data));
+                            }
+                            Ok(wasm_bindgen::JsValue::UNDEFINED)
+                        })
+                    })
+                    .clone();
+                let _ = JsFuture::from(pending).await;
+                if !state.borrow().terrain.tiles.contains_key(&sample) {
                     break;
-                };
-                state.borrow_mut().terrain.insert(sample, Arc::new(data));
+                }
             }
         }
         {
@@ -449,6 +469,7 @@ mod web {
                     template: None,
                     fetched: Fetched::default(),
                     terrain: Fetched::default(),
+                    loading: HashMap::new(),
                     source,
                     contours: scene.style.contours(),
                     wake,
@@ -506,7 +527,7 @@ mod web {
                         id,
                         self.generation,
                         built,
-                        bytes.is_some() && (!terrain || heights.len() == 4),
+                        bytes.is_some() && (!terrain || heights.len() == 9),
                     )
                 })
                 .into_iter()

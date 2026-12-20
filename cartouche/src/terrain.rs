@@ -5,12 +5,12 @@ use std::sync::Arc;
 
 pub const URL: &str = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
 
-/// Include the first sample of each neighbour so adjacent sheets trace identical edges.
-pub fn samples(id: TileId) -> [TileId; 4] {
-    [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| {
+/// One sample beyond each edge lets us centre the grid on shared tile boundaries.
+pub fn samples(id: TileId) -> [TileId; 9] {
+    std::array::from_fn(|i| {
         TileId {
-            x: id.x + dx,
-            y: (id.y + dy).min((1 << id.z) - 1),
+            x: id.x + i as i32 % 3 - 1,
+            y: (id.y + i as i32 / 3 - 1).clamp(0, (1 << id.z) - 1),
             ..id
         }
         .wrapped()
@@ -58,15 +58,23 @@ pub fn draw(pen: &mut Pen, tiles: &[Arc<Vec<f32>>]) {
         13 => 20,
         _ => 10,
     };
+    // The block averages sit half a step either side of each grid vertex.
+    let sample = |x: usize, y: usize| {
+        let y = if id.y == 0 {
+            y.max(N)
+        } else if id.y + 1 == 1 << id.z {
+            y.min(2 * N - 1)
+        } else {
+            y
+        };
+        tiles[y / N * 3 + x / N][y % N * N + x % N]
+    };
     let mut grid = Vec::with_capacity((N + 1) * (N + 1));
-    for y in 0..=N {
-        for x in 0..=N {
-            let row = if id.y + 1 == 1 << id.z {
-                y.min(N - 1)
-            } else {
-                y
-            };
-            grid.push(tiles[row / N * 2 + x / N][row % N * N + x % N]);
+    for y in N..=2 * N {
+        for x in N..=2 * N {
+            grid.push(
+                (sample(x - 1, y - 1) + sample(x, y - 1) + sample(x - 1, y) + sample(x, y)) * 0.25,
+            );
         }
     }
     let min = grid
@@ -112,7 +120,8 @@ pub fn draw(pen: &mut Pen, tiles: &[Arc<Vec<f32>>]) {
                     continue;
                 }
                 let path: Vec<_> = part.iter().map(|p| [p.x, p.y]).collect();
-                if index && path.len() >= 25 {
+                // Water covers bathymetric strokes but cannot mask labels.
+                if index && level > 0 && path.len() >= 25 {
                     pen.label_along(
                         &path,
                         Label {
