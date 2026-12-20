@@ -193,6 +193,11 @@ pub trait Style: Send + Sync {
     /// The colour of the ground, behind everything.
     fn background(&self) -> Color;
 
+    /// Request Mapzen elevation tiles for metric contours at zooms 8 through 14.
+    fn contours(&self) -> bool {
+        false
+    }
+
     /// The colour around the globe.
     fn space(&self) -> Color {
         self.background()

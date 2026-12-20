@@ -1,7 +1,7 @@
 //! A window onto the map. Drag to move, scroll to zoom, drag with the right button to turn and
-//! tilt, press 1, 2 or 3 for another style and G for a globe.
+//! tilt, press 1 through 4 for another style and G for a globe.
 
-use cartouche::styles::{Classic, Pencil};
+use cartouche::styles::{Classic, Pencil, Topo};
 use cartouche::{Map, Options, Source, Style};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -38,6 +38,7 @@ fn style(key: &str) -> Option<Arc<dyn Style>> {
         "1" => Arc::new(Classic::day()),
         "2" => Arc::new(Classic::night()),
         "3" => Arc::new(Pencil::default()),
+        "4" => Arc::new(Topo::default()),
         _ => return None,
     })
 }

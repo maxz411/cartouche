@@ -17,6 +17,7 @@ mod sketch;
 mod source;
 mod style;
 pub mod styles;
+mod terrain;
 mod text;
 
 pub use camera::{Camera, MAX_PITCH, MAX_ZOOM};

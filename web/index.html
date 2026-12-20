@@ -58,7 +58,7 @@
           pen.label(feature.get("name") ?? "", { size: 13, color: "#b23a1a", halo: "#ffffff", offsetY: 20 });
         },
       });
-      const styles = { 1: pins("day"), 2: pins("night"), 3: "pencil", 4: blueprint };
+      const styles = { 1: pins("day"), 2: pins("night"), 3: "pencil", 4: "topo", 5: blueprint };
 
       const map = await createMap(document.querySelector("#map"), {
         style: styles[1],

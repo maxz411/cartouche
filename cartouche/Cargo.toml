@@ -7,6 +7,8 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+png = "0.18"
+contour = { version = "0.13", features = ["f32"] }
 bytemuck = { version = "1.25", features = ["derive"] }
 fontdue = "0.9"
 glam = "0.34"
@@ -25,6 +27,5 @@ wasm-bindgen-futures = "0.4.80"
 web-sys = { version = "0.3.107", features = ["Window", "Response"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-png = "0.18"
 pollster = "0.4"
 wgpu = { version = "30.0.1", default-features = false, features = ["dx12", "metal", "vulkan"] }

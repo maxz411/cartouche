@@ -6,7 +6,7 @@ import init, { Cartouche } from "./pkg/cartouche_web.js";
 /**
  * Shows a map in `container`, an element sized by CSS.
  *
- * `options.style` is "day", "night", "pencil", `{ background, draw(feature, pen) }` to draw
+ * `options.style` is "day", "night", "pencil", "topo", `{ background, draw(feature, pen) }` to draw
  * everything yourself, or `{ extends: "day", draw(feature, pen) }` to draw only your own layers;
  * `options.center` is `[longitude, latitude]`; `options.zoom` a number; `options.globe` shows the
  * world as a globe when zoomed out; `options.source` is `{ url, maxZoom, attribution }` for tiles

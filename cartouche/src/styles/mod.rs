@@ -3,6 +3,8 @@
 
 mod classic;
 mod pencil;
+mod topo;
+pub use topo::Topo;
 
 pub use classic::{Classic, Palette};
 pub use pencil::Pencil;
@@ -100,6 +102,10 @@ impl<S: Style, F: Fn(&Feature, &mut Pen) + Send + Sync> Style for Extend<S, F> {
         self.base.background()
     }
 
+    fn contours(&self) -> bool {
+        self.base.contours()
+    }
+
     fn space(&self) -> Color {
         self.base.space()
     }
@@ -116,6 +122,10 @@ impl<S: Style, F: Fn(&Feature, &mut Pen) + Send + Sync> Style for Extend<S, F> {
 impl<S: Style + ?Sized> Style for std::sync::Arc<S> {
     fn background(&self) -> Color {
         (**self).background()
+    }
+
+    fn contours(&self) -> bool {
+        (**self).contours()
     }
 
     fn space(&self) -> Color {
