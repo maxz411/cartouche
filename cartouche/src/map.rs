@@ -30,7 +30,7 @@ struct Entry {
     labels: Vec<TileLabel>,
     /// The last frame the tile was drawn in.
     used: u64,
-    /// Whether the source's part is missing, its fetch having failed.
+    /// Whether vector or elevation data failed to arrive.
     partial: bool,
 }
 
@@ -61,7 +61,7 @@ pub struct Map {
     glyphs: Glyphs,
     labeler: Labeler,
     attribution: Shaped,
-    terrain_attribution: Option<Shaped>,
+    terrain_attribution: Shaped,
     frame: u64,
     last: Instant,
     globe: bool,
@@ -104,16 +104,14 @@ impl Map {
             style: options.style.clone(),
             layers: Vec::new(),
         });
+        let terrain_credit = match options.source.attribution.as_str() {
+            "" => "Mapzen Terrain".to_owned(),
+            credit => format!("{credit} · Mapzen Terrain"),
+        };
         Ok(Map {
             camera,
             renderer: Renderer::new(device, queue, format),
-            terrain_attribution: (!options.source.attribution.is_empty()).then(|| {
-                glyphs.shape(
-                    &format!("{} · Mapzen Terrain", options.source.attribution),
-                    0.0,
-                    0.0,
-                )
-            }),
+            terrain_attribution: glyphs.shape(&terrain_credit, 0.0, 0.0),
             attribution: glyphs.shape(&options.source.attribution, 0.0, 0.0),
             max_zoom: options.source.max_zoom,
             loader: Loader::new(options.source, scene, options.wake.clone()),
@@ -444,9 +442,7 @@ impl Map {
             &sets,
             Some((
                 if self.style.contours() {
-                    self.terrain_attribution
-                        .as_ref()
-                        .unwrap_or(&self.attribution)
+                    &self.terrain_attribution
                 } else {
                     &self.attribution
                 },
