@@ -2,9 +2,9 @@
 
 use crate::geo::TileId;
 use crate::layer::Own;
-use crate::mvt;
 use crate::pen::{Built, Pen};
 use crate::style::{Feature, Style, Tags};
+use crate::{mvt, terrain};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -35,7 +35,7 @@ impl Source {
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// A tile that finished loading: which, the style generation it was drawn with, the result, and
-/// whether the source gave its part of it. Without, the tile holds the host's own layers alone.
+/// whether all requested data arrived. Incomplete tiles are retried.
 pub(crate) type Loaded = (TileId, u64, Built, bool);
 
 /// Calls `wake` once `delay` has passed.
@@ -69,7 +69,11 @@ pub(crate) struct Scene {
     pub layers: Vec<(String, Arc<Vec<Own>>)>,
 }
 
-pub(crate) fn build(id: TileId, bytes: &[u8], scene: &Scene) -> Built {
+fn wants_terrain(id: TileId, style: &dyn Style) -> bool {
+    (8..=14).contains(&id.z) && style.contours()
+}
+
+fn build(id: TileId, bytes: &[u8], scene: &Scene, heights: &[Arc<Vec<f32>>]) -> Built {
     let tile = mvt::decode(bytes);
     let mut pen = Pen::new(id);
     for layer in &tile.layers {
@@ -83,6 +87,9 @@ pub(crate) fn build(id: TileId, bytes: &[u8], scene: &Scene) -> Built {
             };
             scene.style.draw(&feature, &mut pen);
         }
+    }
+    if heights.len() == 4 && scene.style.contours() {
+        terrain::draw(&mut pen, heights);
     }
     for (name, shapes) in &scene.layers {
         for shape in shapes.iter() {
@@ -116,13 +123,13 @@ fn address(template: &str, id: TileId) -> String {
 
 /// Tiles as they came from the source, kept so a change of style needs no network.
 #[derive(Default)]
-struct Fetched {
-    tiles: HashMap<TileId, Arc<Vec<u8>>>,
+struct Fetched<T = u8> {
+    tiles: HashMap<TileId, Arc<Vec<T>>>,
     order: VecDeque<TileId>,
 }
 
-impl Fetched {
-    fn insert(&mut self, id: TileId, bytes: Arc<Vec<u8>>) {
+impl<T> Fetched<T> {
+    fn insert(&mut self, id: TileId, bytes: Arc<Vec<T>>) {
         if self.tiles.insert(id, bytes).is_none() {
             self.order.push_back(id);
         }
@@ -154,6 +161,7 @@ mod native {
         generation: u64,
         template: Option<String>,
         fetched: Fetched,
+        terrain: Fetched<f32>,
         closed: bool,
     }
 
@@ -210,8 +218,40 @@ mod native {
                     .and_then(|template| get(&shared.agent, &address(template, id)))
                     .map(Arc::new);
             }
-            let built = build(id, bytes.as_deref().map_or(&[], Vec::as_slice), &scene);
-            let fetched = bytes.is_some();
+            let mut heights = Vec::new();
+            let terrain = wants_terrain(id, scene.style.as_ref());
+            if terrain && bytes.is_some() {
+                for sample in terrain::samples(id) {
+                    let cached = shared
+                        .state
+                        .lock()
+                        .unwrap()
+                        .terrain
+                        .tiles
+                        .get(&sample)
+                        .cloned();
+                    let data = cached.or_else(|| {
+                        let bytes = get(&shared.agent, &address(terrain::URL, sample))?;
+                        let data = Arc::new(terrain::decode(&bytes)?);
+                        shared
+                            .state
+                            .lock()
+                            .unwrap()
+                            .terrain
+                            .insert(sample, data.clone());
+                        Some(data)
+                    });
+                    let Some(data) = data else { break };
+                    heights.push(data);
+                }
+            }
+            let built = build(
+                id,
+                bytes.as_deref().map_or(&[], Vec::as_slice),
+                &scene,
+                &heights,
+            );
+            let fetched = bytes.is_some() && (!terrain || heights.len() == 4);
 
             let mut state = shared.state.lock().unwrap();
             state.busy.remove(&id);
@@ -237,6 +277,7 @@ mod native {
                     generation: 0,
                     template: None,
                     fetched: Fetched::default(),
+                    terrain: Fetched::default(),
                     closed: false,
                 }),
                 changed: Condvar::new(),
@@ -299,7 +340,9 @@ mod web {
         arrived: VecDeque<(TileId, Option<Arc<Vec<u8>>>)>,
         template: Option<String>,
         fetched: Fetched,
+        terrain: Fetched<f32>,
         source: Source,
+        contours: bool,
         wake: Wake,
     }
 
@@ -336,10 +379,29 @@ mod web {
                 get(&url).await.and_then(|json| super::template(&json))
             };
         }
+        let cached = state.borrow().fetched.tiles.get(&id).cloned();
         let bytes = match &template {
+            _ if cached.is_some() => cached,
             Some(template) => get(&address(template, id)).await.map(Arc::new),
             None => None,
         };
+        if bytes.is_some() && state.borrow().contours && (8..=14).contains(&id.z) {
+            for sample in terrain::samples(id) {
+                if !state.borrow().contours {
+                    break;
+                }
+                if state.borrow().terrain.tiles.contains_key(&sample) {
+                    continue;
+                }
+                let Some(data) = get(&address(terrain::URL, sample))
+                    .await
+                    .and_then(|bytes| terrain::decode(&bytes))
+                else {
+                    break;
+                };
+                state.borrow_mut().terrain.insert(sample, Arc::new(data));
+            }
+        }
         {
             let mut state = state.borrow_mut();
             state.busy.remove(&id);
@@ -363,7 +425,12 @@ mod web {
                 return;
             }
             let id = inner.wanted.remove(0);
-            if let Some(bytes) = inner.fetched.tiles.get(&id).cloned() {
+            let missing = inner.contours
+                && (8..=14).contains(&id.z)
+                && terrain::samples(id)
+                    .iter()
+                    .any(|sample| !inner.terrain.tiles.contains_key(sample));
+            if !missing && let Some(bytes) = inner.fetched.tiles.get(&id).cloned() {
                 inner.arrived.push_back((id, Some(bytes)));
                 (inner.wake)();
             } else if inner.busy.insert(id) {
@@ -381,7 +448,9 @@ mod web {
                     arrived: VecDeque::new(),
                     template: None,
                     fetched: Fetched::default(),
+                    terrain: Fetched::default(),
                     source,
+                    contours: scene.style.contours(),
                     wake,
                 })),
                 scene,
@@ -402,6 +471,13 @@ mod web {
         }
 
         pub fn set_scene(&mut self, scene: Arc<Scene>, generation: u64) {
+            let mut state = self.state.borrow_mut();
+            if state.contours != scene.style.contours() {
+                state.contours = scene.style.contours();
+                // Requeue cached vector tiles with the new terrain requirements.
+                state.arrived.clear();
+                state.wanted.clear();
+            }
             self.scene = scene;
             self.generation = generation;
         }
@@ -410,8 +486,28 @@ mod web {
             let arrived = self.state.borrow_mut().arrived.pop_front();
             arrived
                 .map(|(id, bytes)| {
-                    let built = build(id, bytes.as_deref().map_or(&[], Vec::as_slice), &self.scene);
-                    (id, self.generation, built, bytes.is_some())
+                    let terrain = wants_terrain(id, self.scene.style.as_ref());
+                    let heights: Vec<_> = if terrain {
+                        let state = self.state.borrow();
+                        terrain::samples(id)
+                            .iter()
+                            .filter_map(|sample| state.terrain.tiles.get(sample).cloned())
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    let built = build(
+                        id,
+                        bytes.as_deref().map_or(&[], Vec::as_slice),
+                        &self.scene,
+                        &heights,
+                    );
+                    (
+                        id,
+                        self.generation,
+                        built,
+                        bytes.is_some() && (!terrain || heights.len() == 4),
+                    )
                 })
                 .into_iter()
                 .collect()

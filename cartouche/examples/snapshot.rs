@@ -2,7 +2,7 @@
 //!
 //!     cargo run --example snapshot -- out.png pencil -73.5674 45.5019 14 [pitch] [bearing] [--globe] [--landmarks]
 
-use cartouche::styles::{Classic, Pencil};
+use cartouche::styles::{Classic, Pencil, Topo};
 use cartouche::{Camera, Map, Options, Shape, Source, Style};
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,6 +21,7 @@ fn main() {
     let style: Arc<dyn Style> = match args.get(1).map(String::as_str) {
         Some("night") => Arc::new(Classic::night()),
         Some("pencil") => Arc::new(Pencil::default()),
+        Some("topo") => Arc::new(Topo::default()),
         _ => Arc::new(Classic::day()),
     };
 

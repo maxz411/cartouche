@@ -61,6 +61,7 @@ pub struct Map {
     glyphs: Glyphs,
     labeler: Labeler,
     attribution: Shaped,
+    terrain_attribution: Shaped,
     frame: u64,
     last: Instant,
     globe: bool,
@@ -106,6 +107,11 @@ impl Map {
         Ok(Map {
             camera,
             renderer: Renderer::new(device, queue, format),
+            terrain_attribution: glyphs.shape(
+                &format!("{} · Mapzen Terrain", options.source.attribution),
+                0.0,
+                0.0,
+            ),
             attribution: glyphs.shape(&options.source.attribution, 0.0, 0.0),
             max_zoom: options.source.max_zoom,
             loader: Loader::new(options.source, scene, options.wake.clone()),
@@ -311,6 +317,9 @@ impl Map {
         }
 
         for (id, generation, built, fetched) in self.loader.poll() {
+            if generation != self.generation {
+                continue;
+            }
             if fetched {
                 self.failed.remove(&id);
             } else {
@@ -319,12 +328,12 @@ impl Map {
                 let wait = Duration::from_secs(5 << times.min(4)).min(Duration::from_secs(60));
                 self.failed.insert(id, (now + wait, times + 1));
             }
-            // A tile the source did not give is kept only for what the host drew in it, so that
+            // Keep a partial tile for its base map or the host’s own layers, so that
             // one with nothing leaves the tiles around it to stand in.
             let empty = built.indices.is_empty()
                 && built.solid_indices.is_empty()
                 && built.labels.is_empty();
-            if generation == self.generation && (fetched || !empty) {
+            if fetched || !empty {
                 let entry = Entry {
                     gpu: self.renderer.upload(&built),
                     labels: built
@@ -431,7 +440,16 @@ impl Map {
         let fading = self.labeler.place(
             &self.camera,
             &sets,
-            Some((&self.attribution, 10.0, ink, background.alpha(0.8))),
+            Some((
+                if self.style.contours() {
+                    &self.terrain_attribution
+                } else {
+                    &self.attribution
+                },
+                10.0,
+                ink,
+                background.alpha(0.8),
+            )),
             &mut self.glyphs,
             seconds as f32,
         );

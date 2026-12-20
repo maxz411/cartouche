@@ -18,7 +18,7 @@ Desktop:
 cargo run --release -p cartouche-viewer
 ```
 
-Drag to move, scroll to zoom, drag with the right button to turn and tilt. Press 1, 2 or 3 for the day, night and pencil styles, and G for a globe.
+Drag to move, scroll to zoom, drag with the right button to turn and tilt. Press 1 through 4 for day, night, pencil and topo, and G for a globe.
 
 Browser, with [wasm-bindgen](https://github.com/wasm-bindgen/wasm-bindgen) 0.2.130 and the `wasm32-unknown-unknown` target installed:
 
@@ -30,6 +30,12 @@ python -m http.server --directory web
 The page needs WebGPU.
 
 ## Styles
+
+Press 4 in either viewer, use `styles::Topo::default()` in Rust or set `style: "topo"` in JavaScript for a topographic map. The browser demo has its blueprint example on 5.
+
+![Contour lines and trails around Chamonix](docs/topo.png)
+
+Topo fetches [Mapzen elevation tiles](docs/terrain.md) from AWS at tile zooms 8 through 14, including when you supply your own vector source. The contour interval decreases from 500 m to 10 m as you zoom in. Every fifth line is heavier. If elevation data is unavailable, the map still draws roads, trails and summit heights while it retries.
 
 A style is a function from a feature to drawing. This one draws water and roads, and makes the roads waver like a line drawn by hand:
 

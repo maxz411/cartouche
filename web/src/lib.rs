@@ -2,7 +2,7 @@
 //! the pointer; styles may be written in JavaScript.
 #![cfg(target_arch = "wasm32")]
 
-use cartouche::styles::{Classic, Pencil, SCHEMA};
+use cartouche::styles::{Classic, Pencil, SCHEMA, Topo};
 use cartouche::{
     Camera, Color, Kind, Label, Map, Options, Pen, Point, Shape, Sketch, Source, Stroke, Value,
 };
@@ -319,6 +319,10 @@ impl cartouche::Style for Local<JsStyle> {
         self.0.background
     }
 
+    fn contours(&self) -> bool {
+        self.0.base.as_ref().is_some_and(|base| base.contours())
+    }
+
     fn space(&self) -> Color {
         self.0.space
     }
@@ -352,9 +356,10 @@ fn style(value: &JsValue) -> Result<Arc<dyn cartouche::Style>, JsError> {
             "day" => Arc::new(Classic::day()),
             "night" => Arc::new(Classic::night()),
             "pencil" => Arc::new(Pencil::default()),
+            "topo" => Arc::new(Topo::default()),
             _ => {
                 return Err(fail(
-                    "The built-in styles are \"day\", \"night\" and \"pencil\".",
+                    "The built-in styles are \"day\", \"night\", \"pencil\" and \"topo\".",
                 ));
             }
         });
