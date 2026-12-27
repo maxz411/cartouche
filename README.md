@@ -64,7 +64,7 @@ impl Style for Chalk {
 }
 ```
 
-The pen fills areas, strokes lines, raises blocks, places dots and writes labels. Flat shapes take an order: lower orders go underneath. Geometry is in tile pixels, one screen pixel each when the camera's zoom equals the tile's, so a wobble of 1.6 is 1.6 pixels.
+The pen fills areas, strokes lines, raises blocks, places dots and writes labels. Flat shapes take an order: lower orders go underneath, and the built-in styles draw the map in orders below 1000. Geometry is in tile pixels, one screen pixel each when the camera's zoom equals the tile's, so a wobble of 1.6 is 1.6 pixels.
 
 Features come from the [OpenMapTiles schema](https://openmaptiles.org/schema/) as served by [OpenFreeMap](https://openfreemap.org); point `Source` elsewhere for other tiles. The built-in styles in [`cartouche/src/styles`](cartouche/src/styles) are written against the same API and are meant to be copied.
 
@@ -79,8 +79,8 @@ let style = Extend {
     base: Classic::day(),
     own: |feature: &Feature, pen: &mut Pen| {
         let at = feature.geometry[0][0];
-        pen.dot(1, at, Color::hex(0xe4572e), 16.0);
-        pen.dot(2, at, Color::hex(0xffffff), 6.0);
+        pen.dot(1000, at, Color::hex(0xe4572e), 16.0);
+        pen.dot(1001, at, Color::hex(0xffffff), 6.0);
     },
 };
 ```
@@ -108,8 +108,8 @@ map.setLayer("pins", [
 map.setStyle({
   extends: "day",
   draw(feature, pen) {
-    pen.dot(1, "#e4572e", 16);
-    pen.dot(2, "#ffffff", 6);
+    pen.dot(1000, "#e4572e", 16);
+    pen.dot(1001, "#ffffff", 6);
     pen.label(feature.get("name") ?? "", { size: 13, color: "#b23a1a", halo: "#ffffff", offsetY: 20 });
   },
 });

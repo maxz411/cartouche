@@ -52,9 +52,9 @@
       const pins = (base) => ({
         extends: base,
         draw(feature, pen) {
-          pen.dot(1, "#00000033", 20);
-          pen.dot(2, "#e4572e", 16);
-          pen.dot(3, "#ffffff", 6);
+          pen.dot(1000, "#00000033", 20);
+          pen.dot(1001, "#e4572e", 16);
+          pen.dot(1002, "#ffffff", 6);
           pen.label(feature.get("name") ?? "", { size: 13, color: "#b23a1a", halo: "#ffffff", offsetY: 20 });
         },
       });

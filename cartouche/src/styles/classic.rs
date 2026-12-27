@@ -196,6 +196,9 @@ impl Style for Classic {
         let Some(first) = f.geometry.first().and_then(|part| part.first()) else {
             return;
         };
+        if f.is_own() {
+            return landmark(f, pen, p.landmark, p.background);
+        }
         match (f.layer, f.kind) {
             ("landcover", Kind::Polygon) => {
                 let color = match f.text("class") {
@@ -299,10 +302,6 @@ impl Style for Classic {
                     ..self.text(name(f), 10.5, p.quiet_text, 2000 + order as u32)
                 };
                 pen.label(*first, label);
-            }
-            // Anything else is the host's own.
-            (layer, _) if !super::SCHEMA.contains(&layer) => {
-                landmark(f, pen, p.landmark, p.background)
             }
             _ => {}
         }
