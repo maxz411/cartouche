@@ -22,8 +22,8 @@ export async function createMap(container, options = {}) {
   // The page's own elements sit over the map here, and take the pointer only where they are.
   const overlay = document.createElement("div");
   overlay.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none";
-
   if (getComputedStyle(container).position === "static") container.style.position = "relative";
+  container.append(canvas, overlay);
 
   let map;
   let queued = false;
@@ -62,9 +62,13 @@ export async function createMap(container, options = {}) {
       requestAnimationFrame(draw);
     }
   };
-  map = await Cartouche.create(canvas, options, schedule);
-  // Only now, so that a map that can't be made leaves the container empty.
-  container.append(canvas, overlay);
+  try {
+    map = await Cartouche.create(canvas, options, schedule);
+  } catch (error) {
+    canvas.remove();
+    overlay.remove();
+    throw error;
+  }
 
   const resize = () => {
     const density = window.devicePixelRatio || 1;
