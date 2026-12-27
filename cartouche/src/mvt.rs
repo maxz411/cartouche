@@ -67,8 +67,8 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn zigzag(value: u64) -> i32 {
-    ((value >> 1) as i32) ^ -((value & 1) as i32)
+fn zigzag(value: u64) -> i64 {
+    (value >> 1) as i64 ^ -((value & 1) as i64)
 }
 
 pub(crate) fn decode(bytes: &[u8]) -> Tile {
@@ -120,7 +120,7 @@ fn value(bytes: &[u8]) -> Value {
             (3, Field::Number(n)) => Value::Number(f64::from_bits(n)),
             (4, Field::Number(n)) => Value::Number(n as i64 as f64),
             (5, Field::Number(n)) => Value::Number(n as f64),
-            (6, Field::Number(n)) => Value::Number(((n >> 1) as i64 ^ -((n & 1) as i64)) as f64),
+            (6, Field::Number(n)) => Value::Number(zigzag(n) as f64),
             (7, Field::Number(n)) => Value::Bool(n != 0),
             _ => continue,
         };
@@ -158,8 +158,8 @@ fn feature(bytes: &[u8], scale: f32) -> Option<RawFeature> {
             continue;
         }
         for _ in 0..count {
-            x += zigzag(commands.varint()?);
-            y += zigzag(commands.varint()?);
+            x += zigzag(commands.varint()?) as i32;
+            y += zigzag(commands.varint()?) as i32;
             if id == 1 && (kind != Kind::Point || geometry.is_empty()) {
                 geometry.push(Vec::new());
             }

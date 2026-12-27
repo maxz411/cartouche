@@ -396,7 +396,7 @@ impl Map {
                     break;
                 }
             }
-            if !found && tile.z < 22 {
+            if !found {
                 for child in tile.children() {
                     if self.tiles.contains_key(&child.wrapped()) {
                         self.shown.push(Shown {

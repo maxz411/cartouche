@@ -169,6 +169,16 @@ fn along(line: &[[f32; 2]], shaped: &Shaped, size: f32) -> Option<Vec<Placed>> {
     Some(placed)
 }
 
+/// Lays text out unturned around `middle`.
+fn centred(shaped: &Shaped, middle: [f32; 2], size: f32) -> Vec<Placed> {
+    let place = |at: [f32; 2]| [middle[0] + at[0] * size, middle[1] + at[1] * size];
+    shaped
+        .glyphs
+        .iter()
+        .map(|glyph| (place(glyph.origin), 0.0))
+        .collect()
+}
+
 impl Labeler {
     /// Rebuilds `vertices` for this frame. `fixed` is text pinned to the bottom right corner.
     /// Returns whether a label is still fading.
@@ -190,19 +200,7 @@ impl Labeler {
                 width - shaped.size[0] * size / 2.0 - 8.0,
                 height - shaped.size[1] * size / 2.0 - 4.0,
             ];
-            let placed: Vec<Placed> = shaped
-                .glyphs
-                .iter()
-                .map(|g| {
-                    (
-                        [
-                            middle[0] + g.origin[0] * size,
-                            middle[1] + g.origin[1] * size,
-                        ],
-                        0.0,
-                    )
-                })
-                .collect();
+            let placed = centred(shaped, middle, size);
             boxes.push([
                 middle[0] - shaped.size[0] * size / 2.0 - 4.0,
                 middle[1] - shaped.size[1] * size / 2.0 - 4.0,
@@ -237,7 +235,7 @@ impl Labeler {
             let (spec, shaped) = (&label.spec, &label.shaped);
             let size = spec.size;
             // Where each letter goes, the boxes the label covers, and its middle.
-            let (placed, covers, middle, anchor): (Vec<Placed>, Vec<[f32; 4]>, [f32; 2], Point) =
+            let (placed, covers, middle): (Vec<Placed>, Vec<[f32; 4]>, [f32; 2]) =
                 match &spec.anchor {
                     Anchor::Point(p) => {
                         let Some(at) = project(tile, *p) else {
@@ -248,26 +246,14 @@ impl Labeler {
                             shaped.size[0] * size / 2.0 + 3.0,
                             shaped.size[1] * size / 2.0 + 2.0,
                         ];
-                        let placed = shaped
-                            .glyphs
-                            .iter()
-                            .map(|g| {
-                                (
-                                    [
-                                        middle[0] + g.origin[0] * size,
-                                        middle[1] + g.origin[1] * size,
-                                    ],
-                                    0.0,
-                                )
-                            })
-                            .collect();
+                        let placed = centred(shaped, middle, size);
                         let cover = [
                             middle[0] - half[0],
                             middle[1] - half[1],
                             middle[0] + half[0],
                             middle[1] + half[1],
                         ];
-                        (placed, vec![cover], middle, *p)
+                        (placed, vec![cover], middle)
                     }
                     Anchor::Line(line) => {
                         let Some(screen) = line
@@ -293,7 +279,7 @@ impl Labeler {
                             })
                             .collect();
                         let middle = placed[placed.len() / 2].0;
-                        (placed, covers, middle, label.anchor)
+                        (placed, covers, middle)
                     }
                 };
             if middle[0] < -100.0
@@ -322,7 +308,7 @@ impl Labeler {
                 boxes.extend(&covers);
             }
 
-            let at = mercator(tile, anchor);
+            let at = mercator(tile, label.anchor);
             let fades = self.fades.entry(label.text).or_default();
             let near = fades
                 .iter()

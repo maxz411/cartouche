@@ -62,7 +62,13 @@ export async function createMap(container, options = {}) {
       requestAnimationFrame(draw);
     }
   };
-  map = await Cartouche.create(canvas, options, schedule);
+  try {
+    map = await Cartouche.create(canvas, options, schedule);
+  } catch (error) {
+    canvas.remove();
+    overlay.remove();
+    throw error;
+  }
 
   const resize = () => {
     const density = window.devicePixelRatio || 1;

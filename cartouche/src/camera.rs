@@ -1,4 +1,5 @@
 use crate::geo::{TILE, TileId};
+use glam::dcamera::rh::proj::directx::perspective;
 use glam::{DMat4, DVec3, DVec4};
 use std::f64::consts::{PI, TAU};
 
@@ -68,26 +69,7 @@ impl Camera {
     fn perspective(&self) -> (DMat4, f64) {
         let distance = 0.5 * self.size[1] / (FOV / 2.0).tan();
         let (near, far) = (distance / 20.0, distance * 4.0);
-        let focal = 1.0 / (FOV / 2.0).tan();
-        // Right-handed, with depth from zero at `near` to one at `far`.
-        let perspective = DMat4::from_cols_array(&[
-            focal / (self.size[0] / self.size[1]),
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            focal,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            far / (near - far),
-            -1.0,
-            0.0,
-            0.0,
-            near * far / (near - far),
-            0.0,
-        ]);
+        let perspective = perspective(FOV, self.size[0] / self.size[1], near, far);
         (perspective, distance)
     }
 

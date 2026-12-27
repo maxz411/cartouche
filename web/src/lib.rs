@@ -308,10 +308,12 @@ struct JsStyle {
     base: Option<Arc<dyn cartouche::Style>>,
     background: Color,
     space: Color,
-    draw: Local<Function>,
+    draw: Function,
+    /// Whether an exception from `draw` has been reported.
+    failed: Cell<bool>,
     scope: Rc<Scope>,
-    feature: Local<JsValue>,
-    pen: Local<JsValue>,
+    feature: JsValue,
+    pen: JsValue,
 }
 
 impl cartouche::Style for Local<JsStyle> {
@@ -338,12 +340,14 @@ impl cartouche::Style for Local<JsStyle> {
         }
         style.scope.feature.set(std::ptr::from_ref(feature).cast());
         style.scope.pen.set(pen);
-        let _ = style
-            .draw
-            .0
-            .call2(&JsValue::NULL, &style.feature.0, &style.pen.0);
+        let drawn = style.draw.call2(&JsValue::NULL, &style.feature, &style.pen);
         style.scope.feature.set(std::ptr::null());
         style.scope.pen.set(std::ptr::null_mut());
+        if let Err(error) = drawn
+            && !style.failed.replace(true)
+        {
+            web_sys::console::error_1(&error);
+        }
     }
 }
 
@@ -394,9 +398,10 @@ fn style(value: &JsValue) -> Result<Arc<dyn cartouche::Style>, JsError> {
         base,
         background,
         space,
-        draw: Local(draw),
-        feature: Local(JsFeature(scope.clone()).into()),
-        pen: Local(JsPen(scope.clone()).into()),
+        draw,
+        failed: Cell::new(false),
+        feature: JsFeature(scope.clone()).into(),
+        pen: JsPen(scope.clone()).into(),
         scope,
     })))
 }
@@ -450,19 +455,22 @@ impl Cartouche {
         }
         surface.configure(&device, &config);
 
-        let mut source = Source::openfreemap();
         let given = property(&options, "source");
-        if let Some(url) = property(&given, "url").as_string() {
-            source = Source {
-                url,
+        let source = if given.is_undefined() || given.is_null() {
+            Source::openfreemap()
+        } else {
+            Source {
+                url: property(&given, "url")
+                    .as_string()
+                    .ok_or_else(|| fail("A source needs a url string."))?,
                 max_zoom: property(&given, "maxZoom")
                     .as_f64()
                     .map_or(14, |zoom| zoom as u8),
                 attribution: property(&given, "attribution")
                     .as_string()
                     .unwrap_or_default(),
-            };
-        }
+            }
+        };
         let center = property(&options, "center");
         let coordinate = |index: u32, default: f64| {
             Reflect::get_u32(&center, index)
@@ -471,7 +479,6 @@ impl Cartouche {
                 .unwrap_or(default)
         };
         let font = property(&options, "font");
-        let wake = Local(wake);
         let map = Map::new(
             device.clone(),
             queue.clone(),
@@ -484,7 +491,7 @@ impl Cartouche {
                 globe: property(&options, "globe").is_truthy(),
                 font: (!font.is_undefined()).then(|| js_sys::Uint8Array::new(&font).to_vec()),
                 wake: Arc::new(move || {
-                    let _ = wake.0.call0(&JsValue::NULL);
+                    let _ = wake.call0(&JsValue::NULL);
                 }),
             },
         )
