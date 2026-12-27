@@ -23,8 +23,7 @@ export async function createMap(container, options = {}) {
   const overlay = document.createElement("div");
   overlay.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none";
 
-  // Read before the wait below, in which the page may take the container out for a while.
-  const unplaced = getComputedStyle(container).position === "static";
+  if (getComputedStyle(container).position === "static") container.style.position = "relative";
 
   let map;
   let queued = false;
@@ -64,8 +63,7 @@ export async function createMap(container, options = {}) {
     }
   };
   map = await Cartouche.create(canvas, options, schedule);
-  // Only now, so that a map that can't be made leaves the container as it was.
-  if (unplaced) container.style.position = "relative";
+  // Only now, so that a map that can't be made leaves the container empty.
   container.append(canvas, overlay);
 
   const resize = () => {
