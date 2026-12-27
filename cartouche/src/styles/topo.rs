@@ -43,6 +43,7 @@ impl Style for Topo {
     fn draw(&self, f: &Feature, pen: &mut Pen) {
         let p = &self.0.palette;
         match (f.layer, f.kind) {
+            _ if f.is_own() => self.0.draw(f, pen),
             ("mountain_peak", Kind::Point) => {
                 let Some(&[x, y]) = f.geometry.iter().flatten().next() else {
                     return;

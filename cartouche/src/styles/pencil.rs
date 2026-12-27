@@ -73,6 +73,9 @@ impl Style for Pencil {
         let Some(first) = f.geometry.first().and_then(|part| part.first()) else {
             return;
         };
+        if f.is_own() {
+            return landmark(f, pen, self.graphite, self.paper);
+        }
         let thin = |color: Color, width: f32| Stroke::new(color, zoom, |_| width);
         match (f.layer, f.kind) {
             ("landcover", Kind::Polygon) if f.text("class") == "wood" => {
@@ -169,9 +172,6 @@ impl Style for Pencil {
                     ..self.text(name(f), size, rank)
                 };
                 pen.label(*first, label);
-            }
-            (layer, _) if !super::SCHEMA.contains(&layer) => {
-                landmark(f, pen, self.graphite, self.paper)
             }
             _ => {}
         }

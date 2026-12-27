@@ -12,26 +12,6 @@ pub use pencil::Pencil;
 use crate::pen::Pen;
 use crate::style::{Color, Feature, Kind, Label, Stroke, Style};
 
-/// The layers of the OpenMapTiles schema. A feature of any other layer is the host's own.
-pub const SCHEMA: [&str; 16] = [
-    "water",
-    "waterway",
-    "landcover",
-    "landuse",
-    "mountain_peak",
-    "park",
-    "boundary",
-    "aeroway",
-    "transportation",
-    "building",
-    "water_name",
-    "transportation_name",
-    "place",
-    "housenumber",
-    "poi",
-    "aerodrome_label",
-];
-
 /// A feature's name in Latin script where it has one, which the built-in font can set.
 pub fn name<'a>(feature: &Feature<'a>) -> &'a str {
     ["name:latin", "name_en", "name"]
@@ -111,10 +91,10 @@ impl<S: Style, F: Fn(&Feature, &mut Pen) + Send + Sync> Style for Extend<S, F> {
     }
 
     fn draw(&self, feature: &Feature, pen: &mut Pen) {
-        if SCHEMA.contains(&feature.layer) {
-            self.base.draw(feature, pen);
-        } else {
+        if feature.is_own() {
             (self.own)(feature, pen);
+        } else {
+            self.base.draw(feature, pen);
         }
     }
 }

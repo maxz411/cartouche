@@ -2,7 +2,7 @@
 //! the pointer; styles may be written in JavaScript.
 #![cfg(target_arch = "wasm32")]
 
-use cartouche::styles::{Classic, Pencil, SCHEMA, Topo};
+use cartouche::styles::{Classic, Pencil, Topo};
 use cartouche::{
     Camera, Color, Kind, Label, Map, Options, Pen, Point, Shape, Sketch, Source, Stroke, Value,
 };
@@ -331,11 +331,7 @@ impl cartouche::Style for Local<JsStyle> {
 
     fn draw(&self, feature: &cartouche::Feature, pen: &mut Pen) {
         let style = &self.0;
-        if let Some(base) = style
-            .base
-            .as_ref()
-            .filter(|_| SCHEMA.contains(&feature.layer))
-        {
+        if let Some(base) = style.base.as_ref().filter(|_| !feature.is_own()) {
             return base.draw(feature, pen);
         }
         style.scope.feature.set(std::ptr::from_ref(feature).cast());

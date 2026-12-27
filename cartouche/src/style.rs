@@ -87,6 +87,11 @@ impl<'a> Feature<'a> {
         f32::from(self.tile.z)
     }
 
+    /// Whether it is one of the host's own, from `Map::set_layer`, rather than the source's.
+    pub fn is_own(&self) -> bool {
+        matches!(self.tags, Tags::Own(_))
+    }
+
     pub fn tags(&self) -> impl Iterator<Item = (&'a str, &'a Value)> {
         let (source, own) = match self.tags {
             Tags::Source(layer, raw) => (Some((layer, raw)), None),
