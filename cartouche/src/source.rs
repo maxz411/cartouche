@@ -69,8 +69,8 @@ pub(crate) struct Scene {
     pub layers: Vec<(String, Arc<Vec<Own>>)>,
 }
 
-fn wants_terrain(id: TileId, style: &dyn Style) -> bool {
-    (8..=14).contains(&id.z) && style.contours()
+fn wants_terrain(id: TileId, contours: bool) -> bool {
+    contours && (8..=14).contains(&id.z)
 }
 
 fn build(id: TileId, bytes: &[u8], scene: &Scene, heights: &[Arc<Vec<f32>>]) -> Built {
@@ -88,7 +88,7 @@ fn build(id: TileId, bytes: &[u8], scene: &Scene, heights: &[Arc<Vec<f32>>]) -> 
             scene.style.draw(&feature, &mut pen);
         }
     }
-    if heights.len() == 9 && scene.style.contours() {
+    if heights.len() == 9 {
         terrain::draw(&mut pen, heights);
     }
     for (name, shapes) in &scene.layers {
@@ -220,7 +220,7 @@ mod native {
                     .map(Arc::new);
             }
             let mut heights = Vec::new();
-            let terrain = wants_terrain(id, scene.style.as_ref());
+            let terrain = wants_terrain(id, scene.style.contours());
             if terrain && bytes.is_some() {
                 for sample in terrain::samples(id) {
                     let mut state = shared.state.lock().unwrap();
@@ -389,7 +389,7 @@ mod web {
             Some(template) => get(&address(template, id)).await.map(Arc::new),
             None => None,
         };
-        if bytes.is_some() && state.borrow().contours && (8..=14).contains(&id.z) {
+        if bytes.is_some() && wants_terrain(id, state.borrow().contours) {
             for sample in terrain::samples(id) {
                 if !state.borrow().contours {
                     break;
@@ -445,8 +445,7 @@ mod web {
                 return;
             }
             let id = inner.wanted.remove(0);
-            let missing = inner.contours
-                && (8..=14).contains(&id.z)
+            let missing = wants_terrain(id, inner.contours)
                 && terrain::samples(id)
                     .iter()
                     .any(|sample| !inner.terrain.tiles.contains_key(sample));
@@ -507,7 +506,7 @@ mod web {
             let arrived = self.state.borrow_mut().arrived.pop_front();
             arrived
                 .map(|(id, bytes)| {
-                    let terrain = wants_terrain(id, self.scene.style.as_ref());
+                    let terrain = wants_terrain(id, self.scene.style.contours());
                     let heights: Vec<_> = if terrain {
                         let state = self.state.borrow();
                         terrain::samples(id)

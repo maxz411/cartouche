@@ -95,7 +95,7 @@ fn path(lines: &[Vec<Point>], closed: bool, longest: Option<f32>) -> Path {
                     from[1] + (to[1] - from[1]) * t,
                 ));
             }
-            if !closed || !std::ptr::eq(to, &line[0]) {
+            if !std::ptr::eq(to, &line[0]) {
                 builder.line_to(point(to[0], to[1]));
             }
             from = *to;

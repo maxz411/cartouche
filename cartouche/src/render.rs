@@ -90,7 +90,6 @@ fn attachment(
         .create_view(&Default::default())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn pipeline(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
